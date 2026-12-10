@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, CalendarDays, ChartNoAxesCombined, Check, ChevronDown,
   Clock3, Coffee, CreditCard, LogOut, Plus, Search, Settings2, Trash2, Users,
@@ -15,6 +15,7 @@ const monthDays = (date) => new Date(date.getFullYear(), date.getMonth() + 1, 0)
 
 function App() {
   const [session, setSession] = useState(null);
+  const createLock = useRef(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [pinAuthenticated, setPinAuthenticated] = useState(false);
   const [authMode, setAuthMode] = useState('login');
@@ -79,13 +80,15 @@ function App() {
       // Совместимость с уже созданной командой: если текущая сессия — её создатель,
       // разрешаем один раз установить PIN без потери существующей команды.
       const { data: owned, error: ownedError } = await supabase.from('coffee_workspaces')
-        .select('id,name').eq('owner_user_id', currentSession.user.id).limit(1).maybeSingle();
+        .select('id,name').eq('owner_user_id', currentSession.user.id)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
       if (!ownedError && owned) {
         const { data: member } = await supabase.from('coffee_members').select('role')
           .eq('workspace_id', owned.id).eq('user_id', currentSession.user.id).maybeSingle();
         if (member?.role === 'owner') {
           const { data: hasPin, error: pinCheckError } = await supabase.rpc('coffee_has_pin', { p_workspace_id: owned.id });
-          if (!pinCheckError && hasPin === false) setLegacyWorkspace(owned);
+          if (pinCheckError) setMessage('Не удалось проверить PIN команды: ' + pinCheckError.message);
+          else if (hasPin === false) setLegacyWorkspace(owned);
         }
       }
       setAuthLoading(false);
@@ -187,6 +190,8 @@ function App() {
 
   async function createWorkspace(event) {
     event.preventDefault();
+    if (createLock.current) return;
+    createLock.current = true;
     if (!workspaceName.trim() || !ownerName.trim() || !/^\d{4}$/.test(ownerPin)) {
       setMessage('Заполни название, имя создателя и PIN из четырёх цифр.');
       return;
@@ -198,9 +203,9 @@ function App() {
         name: workspaceName.trim(), owner_user_id: activeSession.user.id
       }).select('id').single();
       if (error) throw error;
-      const { error: memberError } = await supabase.from('coffee_members').insert({
+      const { error: memberError } = await supabase.from('coffee_members').upsert({
         workspace_id: created.id, user_id: activeSession.user.id, role: 'owner', is_active: true
-      });
+      }, { onConflict: 'workspace_id,user_id', ignoreDuplicates: true });
       if (memberError) throw memberError;
       const { error: pinError } = await supabase.rpc('coffee_setup_owner', {
         p_workspace_id: created.id, p_display_name: ownerName.trim(), p_pin: ownerPin
@@ -209,7 +214,7 @@ function App() {
       setWorkspaceName(''); setOwnerPin(''); setPinAuthenticated(true);
       setMessage('Команда создана. PIN создателя сохранён.');
     } catch (error) { setMessage(error.message || 'Не удалось создать команду.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); createLock.current = false; }
   }
 
   async function joinWorkspace(event) {
