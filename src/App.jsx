@@ -21,6 +21,10 @@ function App() {
   const [password, setPassword] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
   const [workspace, setWorkspace] = useState(null);
+  const [workspaceRole, setWorkspaceRole] = useState(null);
+  const [joinCode, setJoinCode] = useState('');
+  const [joinName, setJoinName] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [staff, setStaff] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [payouts, setPayouts] = useState([]);
@@ -69,16 +73,18 @@ function App() {
       setBusy(false);
       return;
     }
-    const [staffRes, shiftRes, payoutRes] = await Promise.all([
+    const [staffRes, shiftRes, payoutRes, memberRes] = await Promise.all([
       supabase.from('coffee_staff').select('*').eq('workspace_id', current.id).order('name'),
       supabase.from('coffee_shifts').select('*').eq('workspace_id', current.id).order('shift_date', { ascending: false }),
-      supabase.from('coffee_payouts').select('*').eq('workspace_id', current.id).order('paid_at', { ascending: false })
+      supabase.from('coffee_payouts').select('*').eq('workspace_id', current.id).order('paid_at', { ascending: false }),
+      supabase.from('coffee_members').select('role').eq('workspace_id', current.id).eq('user_id', session.user.id).maybeSingle()
     ]);
-    const firstError = staffRes.error || shiftRes.error || payoutRes.error;
+    const firstError = staffRes.error || shiftRes.error || payoutRes.error || memberRes.error;
     if (firstError) setMessage('Ошибка загрузки данных: ' + firstError.message);
     setStaff(staffRes.data || []);
     setShifts(shiftRes.data || []);
     setPayouts(payoutRes.data || []);
+    setWorkspaceRole(memberRes.data?.role || 'employee');
     setBusy(false);
   }, [session]);
 
@@ -106,6 +112,28 @@ function App() {
     if (error) setMessage(error.message);
     else { setWorkspaceName(''); await loadWorkspace(); }
     setBusy(false);
+  }
+
+  async function joinWorkspace(event) {
+    event.preventDefault();
+    setBusy(true); setMessage('');
+    const { error } = await supabase.rpc('coffee_join_by_invite', { p_code: joinCode.trim(), p_staff_name: joinName.trim() });
+    if (error) setMessage(error.message);
+    else { setJoinCode(''); setJoinName(''); await loadWorkspace(); }
+    setBusy(false);
+  }
+
+  async function createInvite() {
+    setBusy(true); setMessage(''); setInviteCode('');
+    const { data, error } = await supabase.rpc('coffee_create_invite', { p_workspace_id: workspace.id });
+    if (error) setMessage(error.message);
+    else setInviteCode(data);
+    setBusy(false);
+  }
+
+  async function copyInvite() {
+    try { await navigator.clipboard.writeText(inviteCode); setMessage('Код приглашения скопирован. Передай его сотруднику.'); }
+    catch { setMessage('Не удалось скопировать автоматически. Выдели код и скопируй вручную.'); }
   }
 
   async function addStaff(event) {
@@ -227,6 +255,14 @@ function App() {
           <button className="primary-button" disabled={busy}>{busy ? 'Создаём…' : 'Создать пространство'}</button>
         </form>
         {message && <p className="notice">{message}</p>}
+        <div className="join-divider"><span>ИЛИ</span></div>
+        <h2 className="join-title">Вступить в команду</h2>
+        <p>Если управляющий дал тебе код приглашения, введи его и своё имя в списке сотрудников.</p>
+        <form onSubmit={joinWorkspace} className="stack-form">
+          <label>Код приглашения<input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="64 символа" required /></label>
+          <label>Твоё имя в команде<input value={joinName} onChange={(e) => setJoinName(e.target.value)} placeholder="Как тебя добавили в список" required /></label>
+          <button className="secondary-button" disabled={busy}>Присоединиться</button>
+        </form>
         <button className="text-button" onClick={signOut}>Выйти из аккаунта</button>
       </div>
     </div>
@@ -281,7 +317,7 @@ function App() {
                 </div>
                 <div className="assign-label">Добавить смену сотруднику</div>
                 <div className="staff-chips">
-                  {activeStaff.length ? activeStaff.map((person) => <button key={person.id} disabled={busy || selectedTotal >= 52} className="staff-chip" onClick={() => addShift(person)}><Plus size={15} />{person.name}</button>) : <span className="muted">Сначала добавь сотрудников во вкладке «Сотрудники».</span>}
+                  {workspaceRole === 'employee' ? <span className="muted">Тебе доступен просмотр только собственных смен.</span> : activeStaff.length ? activeStaff.map((person) => <button key={person.id} disabled={busy || selectedTotal >= 52} className="staff-chip" onClick={() => addShift(person)}><Plus size={15} />{person.name}</button>) : <span className="muted">Сначала добавь сотрудников во вкладке «Сотрудники».</span>}
                 </div>
                 {selectedShifts.length > 0 && <div className="shift-list">{selectedShifts.map((shift) => {
                   const person = staff.find((item) => item.id === shift.staff_id);
@@ -299,7 +335,8 @@ function App() {
         {view === 'team' && (
           <section className="panel">
             <div className="panel-heading"><div><h2>Сотрудники</h2><p>Ставки, история смен и начисления. Деактивация сохраняет историю.</p></div><span className="soft-tag">{activeStaff.length} активных</span></div>
-            <form className="add-staff-form" onSubmit={addStaff}><label>Имя сотрудника<input value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} placeholder="Имя" required /></label><label>Ставка за час, ₽<input type="number" min="0" step="0.01" value={newStaffRate} onChange={(e) => setNewStaffRate(e.target.value)} placeholder="0" /></label><button className="primary-button" disabled={busy}><Plus size={17} />Добавить</button></form>
+            {workspaceRole !== 'employee' && <div className="invite-panel"><div><strong>Пригласить сотрудника</strong><span>Одноразовый код действует 7 дней. Сотрудник создаёт аккаунт и привязывает свою карточку.</span></div><button className="secondary-button" onClick={createInvite} disabled={busy}><Plus size={16}/>Создать код</button>{inviteCode && <div className="invite-code"><code>{inviteCode}</code><button className="text-button" onClick={copyInvite}>Копировать</button></div>}</div>}
+            {workspaceRole !== 'employee' && <form className="add-staff-form" onSubmit={addStaff}><label>Имя сотрудника<input value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} placeholder="Имя" required /></label><label>Ставка за час, ₽<input type="number" min="0" step="0.01" value={newStaffRate} onChange={(e) => setNewStaffRate(e.target.value)} placeholder="0" /></label><button className="primary-button" disabled={busy}><Plus size={17} />Добавить</button></form>}
             <div className="search-box"><Search size={17} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Найти сотрудника" /></div>
             <div className="staff-table">{filteredStaff.map((person) => <button className="staff-table-row" key={person.id} onClick={() => setModalStaff(person)}><div className="avatar">{person.name.slice(0,1).toUpperCase()}</div><div className="staff-name"><strong>{person.name}</strong><span>{money(person.hourly_rate)} ₽ / час</span></div><div className="staff-data"><strong>{money(shiftFor(person.id).reduce((n,s) => n + Number(s.hours),0))} ч</strong><span>за месяц</span></div><div className="staff-data"><strong>{money(accruedFor(person.id) - paidFor(person.id))} ₽</strong><span>остаток</span></div><MoreHorizontal size={19} /></button>)}</div>
             {filteredStaff.length === 0 && <div className="empty-state">Сотрудники пока не добавлены.</div>}
@@ -310,7 +347,7 @@ function App() {
         {view === 'payouts' && (
           <div className="content-grid">
             <section className="panel"><div className="panel-heading"><div><h2>Зафиксировать выплату</h2><p>Можно вносить несколько выплат одному человеку.</p></div><Wallet /></div>
-              <form className="stack-form" onSubmit={addPayout}><label>Сотрудник<select value={payoutStaff} onChange={(e) => setPayoutStaff(e.target.value)} required><option value="">Выбери сотрудника</option>{staff.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><label>Сумма, ₽<input type="number" min="0.01" step="0.01" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value)} placeholder="Например, 5000" required /></label><label>Комментарий<input value={payoutNote} onChange={(e) => setPayoutNote(e.target.value)} placeholder="Аванс, зарплата…" /></label><button className="primary-button" disabled={busy}><Check size={17} />Отметить как выплаченное</button></form>
+              {workspaceRole !== 'employee' && <form className="stack-form" onSubmit={addPayout}><label>Сотрудник<select value={payoutStaff} onChange={(e) => setPayoutStaff(e.target.value)} required><option value="">Выбери сотрудника</option>{staff.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><label>Сумма, ₽<input type="number" min="0.01" step="0.01" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value)} placeholder="Например, 5000" required /></label><label>Комментарий<input value={payoutNote} onChange={(e) => setPayoutNote(e.target.value)} placeholder="Аванс, зарплата…" /></label><button className="primary-button" disabled={busy}><Check size={17} />Отметить как выплаченное</button></form>}
             </section>
             <section className="panel"><div className="panel-heading"><div><h2>Баланс команды</h2><p>По сменам текущего месяца</p></div><CircleDollarSign /></div>{activeStaff.map((person) => <div className="balance-row" key={person.id}><div className="avatar">{person.name.slice(0,1).toUpperCase()}</div><div className="balance-person"><strong>{person.name}</strong><span>Начислено {money(accruedFor(person.id))} ₽ · выплачено {money(paidFor(person.id))} ₽</span></div><strong>{money(Math.max(0, accruedFor(person.id) - paidFor(person.id)))} ₽</strong></div>)}</section>
             <section className="panel full-span"><div className="panel-heading"><div><h2>История выплат</h2><p>Последние операции</p></div></div>{payouts.slice(0,20).map((item) => <div className="payment-row" key={item.id}><div className="payment-icon"><Wallet size={17} /></div><div><strong>{staff.find((p) => p.id === item.staff_id)?.name || 'Сотрудник'}</strong><span>{new Date(item.paid_at).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })}{item.note ? ' · ' + item.note : ''}</span></div><strong>−{money(item.amount)} ₽</strong></div>)}{payouts.length === 0 && <div className="empty-state">Выплат пока нет.</div>}</section>
@@ -323,7 +360,7 @@ function App() {
       </main>
 
       <footer className="footer-note"><span>Табель · учёт часов без лишней бухгалтерии</span><button onClick={loadWorkspace}><Settings2 size={14} /> Обновить данные</button></footer>
-      {modalStaff && <StaffModal person={modalStaff} shifts={shifts} payouts={payouts} rate={modalStaff.hourly_rate} onClose={() => setModalStaff(null)} onDeactivate={() => deactivateStaff(modalStaff)} />}
+      {modalStaff && <StaffModal person={modalStaff} shifts={shifts} payouts={payouts} rate={modalStaff.hourly_rate} onClose={() => setModalStaff(null)} onDeactivate={workspaceRole === 'employee' ? null : () => deactivateStaff(modalStaff)} />}
     </div>
   );
 }
@@ -343,7 +380,7 @@ function StaffModal({ person, shifts, payouts, rate, onClose, onDeactivate }) {
   const hours = history.reduce((sum,item) => sum + Number(item.hours),0);
   const accrued = hours * Number(rate || 0);
   const paid = payments.reduce((sum,item) => sum + Number(item.amount),0);
-  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="staff-modal"><div className="modal-header"><div className="avatar large">{person.name.slice(0,1).toUpperCase()}</div><div><span className="eyebrow">КАРТОЧКА СОТРУДНИКА</span><h2>{person.name}</h2><span className="muted">{money(rate)} ₽ / час</span></div><button className="icon-button close-modal" onClick={onClose}><X /></button></div><div className="modal-metrics"><div><span>Часы</span><strong>{money(hours)} ч</strong></div><div><span>Начислено</span><strong>{money(accrued)} ₽</strong></div><div><span>Остаток</span><strong>{money(Math.max(0,accrued-paid))} ₽</strong></div></div><h3>История смен</h3><div className="modal-history">{history.length ? history.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.shift_date + 'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}</span><strong>{money(item.hours)} ч</strong><small>{item.note || '—'}</small></div>) : <p className="muted">Смен пока нет.</p>}</div><h3>Выплаты</h3><div className="modal-history">{payments.length ? payments.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.paid_at).toLocaleDateString('ru-RU')}</span><strong>{money(item.amount)} ₽</strong><small>{item.note || 'Выплата'}</small></div>) : <p className="muted">Выплат пока нет.</p>}</div><button className="danger-button" onClick={onDeactivate}><Trash2 size={16} />Деактивировать сотрудника</button></div></div>;
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="staff-modal"><div className="modal-header"><div className="avatar large">{person.name.slice(0,1).toUpperCase()}</div><div><span className="eyebrow">КАРТОЧКА СОТРУДНИКА</span><h2>{person.name}</h2><span className="muted">{money(rate)} ₽ / час</span></div><button className="icon-button close-modal" onClick={onClose}><X /></button></div><div className="modal-metrics"><div><span>Часы</span><strong>{money(hours)} ч</strong></div><div><span>Начислено</span><strong>{money(accrued)} ₽</strong></div><div><span>Остаток</span><strong>{money(Math.max(0,accrued-paid))} ₽</strong></div></div><h3>История смен</h3><div className="modal-history">{history.length ? history.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.shift_date + 'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}</span><strong>{money(item.hours)} ч</strong><small>{item.note || '—'}</small></div>) : <p className="muted">Смен пока нет.</p>}</div><h3>Выплаты</h3><div className="modal-history">{payments.length ? payments.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.paid_at).toLocaleDateString('ru-RU')}</span><strong>{money(item.amount)} ₽</strong><small>{item.note || 'Выплата'}</small></div>) : <p className="muted">Выплат пока нет.</p>}</div>{onDeactivate && <button className="danger-button" onClick={onDeactivate}><Trash2 size={16} />Деактивировать сотрудника</button>}</div></div>;
 }
 function AuthScreen({ authMode, setAuthMode, email, setEmail, password, setPassword, submitAuth, busy, message }) {
   return <div className="auth-page"><div className="auth-card"><div className="brand-mark"><Coffee /></div><span className="eyebrow">УЧЁТ ДЛЯ КОФЕЙНОЙ КОМАНДЫ</span><h1>{authMode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h1><p>Смены, часы и выплаты — в одном спокойном месте.</p><form onSubmit={submitAuth} className="stack-form"><label>Электронная почта<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="you@example.com" /></label><label>Пароль<input type="password" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} minLength="6" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="Не менее 6 символов" /></label><button className="primary-button" disabled={busy}>{busy ? 'Подождите…' : authMode === 'login' ? 'Войти' : 'Зарегистрироваться'}</button></form>{message && <p className="notice">{message}</p>}<button className="text-button auth-switch" onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); }}>{authMode === 'login' ? 'Первый раз? Создать аккаунт' : 'Уже есть аккаунт? Войти'}</button></div></div>;
