@@ -179,8 +179,19 @@ function App() {
   }
 
   async function deactivateStaff(person) {
-    if (!window.confirm('Скрыть сотрудника из активного списка? История смен и выплат останется.')) return;
-    setBusy(true);
+    if (!window.confirm('Деактивировать сотрудника? Его доступ к команде будет закрыт, история смен и выплат сохранится.')) return;
+    setBusy(true); setMessage('');
+    if (person.user_id) {
+      const { error: memberError } = await supabase.from('coffee_members')
+        .update({ is_active: false })
+        .eq('workspace_id', workspace.id)
+        .eq('user_id', person.user_id);
+      if (memberError) {
+        setMessage('Не удалось закрыть доступ сотруднику: ' + memberError.message);
+        setBusy(false);
+        return;
+      }
+    }
     const { error } = await supabase.from('coffee_staff').update({ is_active: false }).eq('id', person.id);
     if (error) setMessage(error.message);
     setModalStaff(null);
