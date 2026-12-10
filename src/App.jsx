@@ -83,7 +83,10 @@ function App() {
       if (!ownedError && owned) {
         const { data: member } = await supabase.from('coffee_members').select('role')
           .eq('workspace_id', owned.id).eq('user_id', currentSession.user.id).maybeSingle();
-        if (member?.role === 'owner') setLegacyWorkspace(owned);
+        if (member?.role === 'owner') {
+          const { data: hasPin, error: pinCheckError } = await supabase.rpc('coffee_has_pin', { p_workspace_id: owned.id });
+          if (!pinCheckError && hasPin === false) setLegacyWorkspace(owned);
+        }
       }
       setAuthLoading(false);
     })();
