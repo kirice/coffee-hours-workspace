@@ -225,6 +225,10 @@ function App() {
     const date = new Date(month.getFullYear(), month.getMonth(), index + 1);
     return { date, key: dateKey(date), shifts: monthShifts.filter((shift) => shift.shift_date === dateKey(date)) };
   }), [month, monthShifts]);
+  const calendarCells = useMemo(() => {
+    const mondayOffset = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7;
+    return [...Array(mondayOffset).fill(null), ...days];
+  }, [month, days]);
   const selectedShifts = monthShifts.filter((shift) => shift.shift_date === selectedDate);
   const selectedTotal = selectedShifts.reduce((sum, item) => sum + Number(item.hours), 0);
   const filteredStaff = activeStaff.filter((person) => person.name.toLowerCase().includes(search.toLowerCase()));
@@ -301,7 +305,9 @@ function App() {
             <section className="panel calendar-panel">
               <div className="panel-heading"><div><h2>Календарь смен</h2><p>Выбери день, затем сотрудника — часы добавятся в табель.</p></div><span className="soft-tag">{days.length} дней</span></div>
               <div className="calendar-days">
-                {days.map(({ date, key, shifts: dayShifts }) => {
+                {calendarCells.map((cell, cellIndex) => {
+                  if (!cell) return <div className="day-empty" key={"empty-" + cellIndex} />;
+                  const { date, key, shifts: dayShifts } = cell;
                   const sum = dayShifts.reduce((total, item) => total + Number(item.hours), 0);
                   return <button key={key} className={'day-tile ' + (selectedDate === key ? 'selected' : '') + (key === dateKey(new Date()) ? ' today' : '')} onClick={() => setSelectedDate(key)}>
                     <span className="day-week">{new Intl.DateTimeFormat('ru-RU', { weekday: 'short' }).format(date)}</span><strong>{date.getDate()}</strong><span className="day-total">{sum ? money(sum) + ' ч' : '—'}</span>{sum > 0 && <span className="day-dot" />}
