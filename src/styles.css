@@ -9,3 +9,5 @@
 
 .day-empty{min-height:66px}
 @media(max-width:560px){.day-empty{min-height:58px}}
+
+.archived-list{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}.archived-heading{display:flex;justify-content:space-between;align-items:center;color:#8f9189;font-size:11px;font-weight:700;margin-bottom:5px}.archived-heading span{background:#f2f1ec;border-radius:20px;padding:3px 8px;font-size:10px}.archived-row{opacity:.72}
