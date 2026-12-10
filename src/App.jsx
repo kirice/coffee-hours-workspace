@@ -356,7 +356,7 @@ function App() {
             <div className="search-box"><Search size={17} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Найти сотрудника" /></div>
             <div className="staff-table">{filteredStaff.map((person) => <button className="staff-table-row" key={person.id} onClick={() => setModalStaff(person)}><div className="avatar">{person.name.slice(0,1).toUpperCase()}</div><div className="staff-name"><strong>{person.name}</strong><span>{money(person.hourly_rate)} ₽ / час</span></div><div className="staff-data"><strong>{money(shiftFor(person.id).reduce((n,s) => n + Number(s.hours),0))} ч</strong><span>за месяц</span></div><div className="staff-data"><strong>{money(accruedFor(person.id) - paidFor(person.id))} ₽</strong><span>остаток</span></div><MoreHorizontal size={19} /></button>)}</div>
             {filteredStaff.length === 0 && <div className="empty-state">Сотрудники пока не добавлены.</div>}
-            {staff.some((p) => !p.is_active) && <p className="muted archived-note">Неактивных сотрудников: {staff.filter((p) => !p.is_active).length}. Их история сохранена в базе.</p>}
+            {staff.some((p) => !p.is_active) && <div className="archived-list"><div className="archived-heading">Архив сотрудников <span>{staff.filter((p) => !p.is_active).length}</span></div>{staff.filter((p) => !p.is_active).map((person) => <button className="staff-table-row archived-row" key={person.id} onClick={() => setModalStaff(person)}><div className="avatar">{person.name.slice(0,1).toUpperCase()}</div><div className="staff-name"><strong>{person.name}</strong><span>Неактивен · история сохранена</span></div><MoreHorizontal size={19} /></button>)}</div>}
           </section>
         )}
 
@@ -376,7 +376,7 @@ function App() {
       </main>
 
       <footer className="footer-note"><span>Табель · учёт часов без лишней бухгалтерии</span><button onClick={loadWorkspace}><Settings2 size={14} /> Обновить данные</button></footer>
-      {modalStaff && <StaffModal person={modalStaff} shifts={shifts} payouts={payouts} rate={modalStaff.hourly_rate} onClose={() => setModalStaff(null)} onDeactivate={workspaceRole === 'employee' ? null : () => deactivateStaff(modalStaff)} />}
+      {modalStaff && <StaffModal person={modalStaff} shifts={shifts} payouts={payouts} rate={modalStaff.hourly_rate} onClose={() => setModalStaff(null)} onDeactivate={workspaceRole === 'employee' || !modalStaff.is_active ? null : () => deactivateStaff(modalStaff)} />}
     </div>
   );
 }
