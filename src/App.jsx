@@ -295,7 +295,7 @@ function App() {
         <h2 className="join-title">Вступить в команду</h2>
         <p>Введи код, который дал управляющий, и назови себя. Аккаунт, пароль, почта и SMS не нужны.</p>
         <form onSubmit={joinWorkspace} className="stack-form">
-          <label>Код приглашения<input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="10 символов" maxLength={10} required /></label>
+          <label>Код команды<input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g, '').slice(0, 10))} placeholder="Например, A4C91F20B7" maxLength={10} required /></label>
           <label>Твоё имя<input value={joinName} onChange={(e) => setJoinName(e.target.value)} placeholder="Введи своё имя" maxLength={80} required /></label>
           <button className="secondary-button" disabled={busy}>Присоединиться</button>
         </form>
