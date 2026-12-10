@@ -95,7 +95,7 @@ function App() {
     setBusy(true); setMessage('');
     const action = authMode === 'login'
       ? supabase.auth.signInWithPassword({ email: email.trim(), password })
-      : supabase.auth.signUp({ email: email.trim(), password });
+      : supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: window.location.origin + window.location.pathname } });
     const { error } = await action;
     setBusy(false);
     if (error) setMessage(error.message);
