@@ -71,7 +71,7 @@ function App() {
     }
     const [staffRes, shiftRes, payoutRes] = await Promise.all([
       supabase.from('coffee_staff').select('*').eq('workspace_id', current.id).order('name'),
-      supabase.from('coffee_shifts').select('*').eq('workspace_id', current.id).gte('shift_date', dateKey(new Date(month.getFullYear(), month.getMonth(), 1))).lte('shift_date', dateKey(new Date(month.getFullYear(), month.getMonth() + 1, 0))).order('shift_date'),
+      supabase.from('coffee_shifts').select('*').eq('workspace_id', current.id).order('shift_date', { ascending: false }),
       supabase.from('coffee_payouts').select('*').eq('workspace_id', current.id).order('paid_at', { ascending: false })
     ]);
     const firstError = staffRes.error || shiftRes.error || payoutRes.error;
@@ -80,7 +80,7 @@ function App() {
     setShifts(shiftRes.data || []);
     setPayouts(payoutRes.data || []);
     setBusy(false);
-  }, [session, month]);
+  }, [session]);
 
   useEffect(() => { loadWorkspace(); }, [loadWorkspace]);
 
@@ -178,14 +178,22 @@ function App() {
 
   async function signOut() { await supabase.auth.signOut(); setWorkspace(null); }
 
+  function changeMonth(delta) {
+    const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
+    setMonth(next);
+    setSelectedDate(dateKey(next));
+  }
+
   const activeStaff = useMemo(() => staff.filter((person) => person.is_active), [staff]);
-  const monthShifts = shifts;
+  const monthPrefix = [month.getFullYear(), String(month.getMonth() + 1).padStart(2, '0')].join('-');
+  const monthShifts = shifts.filter((shift) => shift.shift_date.startsWith(monthPrefix));
+  const monthPayouts = payouts.filter((item) => item.period_month === dateKey(firstOfMonth(month)));
   const totalHours = monthShifts.reduce((sum, shift) => sum + Number(shift.hours), 0);
   const totalAccrued = monthShifts.reduce((sum, shift) => {
     const person = staff.find((item) => item.id === shift.staff_id);
     return sum + Number(shift.hours) * Number(person?.hourly_rate || 0);
   }, 0);
-  const totalPaid = payouts.reduce((sum, item) => sum + Number(item.amount), 0);
+  const totalPaid = monthPayouts.reduce((sum, item) => sum + Number(item.amount), 0);
   const days = useMemo(() => Array.from({ length: monthDays(month) }, (_, index) => {
     const date = new Date(month.getFullYear(), month.getMonth(), index + 1);
     return { date, key: dateKey(date), shifts: monthShifts.filter((shift) => shift.shift_date === dateKey(date)) };
@@ -201,7 +209,7 @@ function App() {
     return shiftFor(personId).reduce((sum, item) => sum + Number(item.hours) * Number(staff.find((s) => s.id === personId)?.hourly_rate || 0), 0);
   }
   function paidFor(personId) {
-    return payouts.filter((item) => item.staff_id === personId).reduce((sum, item) => sum + Number(item.amount), 0);
+    return monthPayouts.filter((item) => item.staff_id === personId).reduce((sum, item) => sum + Number(item.amount), 0);
   }
 
   if (!isSupabaseConfigured) return <SetupScreen />;
@@ -234,7 +242,7 @@ function App() {
       <main className="main-content">
         <section className="welcome-row">
           <div><span className="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span><h1>{view === 'calendar' ? 'Смены и часы' : view === 'team' ? 'Команда' : view === 'payouts' ? 'Выплаты' : 'Статистика'}</h1></div>
-          <div className="month-switcher"><button className="icon-button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ArrowLeft size={18} /></button><strong>{ruMonth.format(month)}</strong><button className="icon-button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ArrowRight size={18} /></button></div>
+          <div className="month-switcher"><button className="icon-button" onClick={() => changeMonth(-1)}><ArrowLeft size={18} /></button><strong>{ruMonth.format(month)}</strong><button className="icon-button" onClick={() => changeMonth(1)}><ArrowRight size={18} /></button></div>
         </section>
 
         <section className="metric-grid">
