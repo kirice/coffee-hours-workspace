@@ -27,7 +27,9 @@ Mobile-first приложение для общего учёта смен, ча�
 4. Выполнить `npm install`.
 5. Выполнить `npm run dev`.
 
-Если в Supabase включено подтверждение email, добавьте `https://kirice.github.io/coffee-hours-workspace/**` в Authentication → URL Configuration → Redirect URLs.\n\nВ браузерном приложении используется только publishable key. **Не добавляйте service_role или secret key в клиент, GitHub или .env с префиксом VITE_.**
+Если в Supabase включено подтверждение email, добавьте `https://kirice.github.io/coffee-hours-workspace/**` в Authentication → URL Configuration → Redirect URLs.
+
+В браузерном приложении используется только publishable key. **Не добавляйте service_role или secret key в клиент, GitHub или .env с префиксом VITE_.**
 
 ## Supabase
 
