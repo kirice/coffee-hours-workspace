@@ -252,11 +252,9 @@ function App() {
   }
 
   async function createInvite() {
-    setBusy(true); setMessage(''); setInviteCode('');
-    const { data, error } = await supabase.rpc('coffee_create_invite', { p_workspace_id: workspace.id });
-    if (error) setMessage(error.message);
-    else setInviteCode(data);
-    setBusy(false);
+    if (!workspace?.access_code) { setMessage('Код команды пока недоступен. Обнови данные.'); return; }
+    setInviteCode(workspace.access_code);
+    setMessage('Это постоянный код команды. Сотрудник вводит его вместе со своим именем и PIN.');
   }
 
   async function copyInvite() {
@@ -537,7 +535,7 @@ function App() {
         {view === 'team' && (
           <section className="panel">
             <div className="panel-heading"><div><h2>Сотрудники</h2><p>Ставки, история смен и начисления. Деактивация сохраняет историю.</p></div><span className="soft-tag">{activeStaff.length} активных</span></div>
-            {workspaceRole !== 'employee' && <div className="invite-panel"><div><strong>Пригласить сотрудника</strong><span>Код действует 7 дней и подходит для всей команды. Сотрудник просто вводит его и своё имя — без почты и SMS.</span></div><button className="secondary-button" onClick={createInvite} disabled={busy}><Plus size={16}/>Создать код</button>{inviteCode && <div className="invite-code"><code>{inviteCode}</code><button className="text-button" onClick={copyInvite}>Копировать</button></div>}</div>}
+            {workspaceRole !== 'employee' && <div className="invite-panel"><div><strong>Пригласить сотрудника</strong><span>Постоянный код команды. Сотрудник вводит его, своё имя и придумывает личный PIN.</span></div><button className="secondary-button" onClick={createInvite} disabled={busy}><Plus size={16}/>Показать код команды</button>{inviteCode && <div className="invite-code"><code>{inviteCode}</code><button className="text-button" onClick={copyInvite}>Копировать</button></div>}</div>}
             {workspaceRole !== 'employee' && <form className="add-staff-form" onSubmit={addStaff}><label>Имя сотрудника<input value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} placeholder="Имя" required /></label><label>Ставка за час, ₽<input type="number" min="0" step="0.01" value={newStaffRate} onChange={(e) => setNewStaffRate(e.target.value)} placeholder="0" /></label><button className="primary-button" disabled={busy}><Plus size={17} />Добавить</button></form>}
             <div className="search-box"><Search size={17} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Найти сотрудника" /></div>
             <div className="staff-table">{filteredStaff.map((person) => <button className="staff-table-row" key={person.id} onClick={() => setModalStaff(person)}><div className="avatar">{person.name.slice(0,1).toUpperCase()}</div><div className="staff-name"><strong>{person.name}</strong><span>{money(person.hourly_rate)} ₽ / час</span></div><div className="staff-data"><strong>{money(shiftFor(person.id).reduce((n,s) => n + Number(s.hours),0))} ч</strong><span>за месяц</span></div><div className="staff-data"><strong>{money(accruedFor(person.id) - paidFor(person.id))} ₽</strong><span>остаток</span></div><MoreHorizontal size={19} /></button>)}</div>
