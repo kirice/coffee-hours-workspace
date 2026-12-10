@@ -26,6 +26,7 @@ function App() {
   const [joinName, setJoinName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [staff, setStaff] = useState([]);
+  const [members, setMembers] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [payouts, setPayouts] = useState([]);
   const [month, setMonth] = useState(firstOfMonth(new Date()));
@@ -85,19 +86,27 @@ function App() {
     const current = workspaces?.[0] || null;
     setWorkspace(current);
     if (!current) {
-      setStaff([]); setShifts([]); setPayouts([]);
+      setStaff([]); setShifts([]); setPayouts([]); setMembers([]);
       setBusy(false);
       return;
     }
-    const [staffRes, shiftRes, payoutRes, memberRes] = await Promise.all([
+    const [staffRes, shiftRes, payoutRes, memberRes, membersRes] = await Promise.all([
       supabase.from('coffee_staff').select('*').eq('workspace_id', current.id).order('name'),
       supabase.from('coffee_shifts').select('*').eq('workspace_id', current.id).order('shift_date', { ascending: false }),
       supabase.from('coffee_payouts').select('*').eq('workspace_id', current.id).order('paid_at', { ascending: false }),
-      supabase.from('coffee_members').select('role').eq('workspace_id', current.id).eq('user_id', session.user.id).maybeSingle()
+      supabase.from('coffee_members').select('role').eq('workspace_id', current.id).eq('user_id', session.user.id).maybeSingle(),
+      supabase.from('coffee_members').select('user_id,role,is_active').eq('workspace_id', current.id)
     ]);
-    const firstError = staffRes.error || shiftRes.error || payoutRes.error || memberRes.error;
+    const firstError = staffRes.error || shiftRes.error || payoutRes.error || memberRes.error || membersRes.error;
     if (firstError) setMessage('Ошибка загрузки данных: ' + firstError.message);
-    setStaff(staffRes.data || []);
+    const memberRows = membersRes.data || [];
+    const rolesByUser = new Map(memberRows.map((member) => [member.user_id, member]));
+    setMembers(memberRows);
+    setStaff((staffRes.data || []).map((person) => ({
+      ...person,
+      role: rolesByUser.get(person.user_id)?.role || 'employee',
+      memberActive: rolesByUser.get(person.user_id)?.is_active ?? person.is_active
+    })));
     setShifts(shiftRes.data || []);
     setPayouts(payoutRes.data || []);
     setWorkspaceRole(memberRes.data?.role || 'employee');
@@ -132,6 +141,28 @@ function App() {
     const { error } = await supabase.rpc('coffee_join_by_invite', { p_code: joinCode.trim(), p_staff_name: joinName.trim() });
     if (error) setMessage(error.message);
     else { setJoinCode(''); setJoinName(''); await loadWorkspace(); }
+    setBusy(false);
+  }
+
+  async function changeMemberRole(person, nextRole) {
+    if (workspaceRole !== 'owner' || !person.user_id || !['employee', 'manager'].includes(nextRole)) return;
+    setBusy(true); setMessage('');
+    const { error } = await supabase.rpc('coffee_set_member_role', { p_staff_id: person.id, p_role: nextRole });
+    if (error) setMessage('Не удалось изменить права: ' + error.message);
+    else { setMessage(nextRole === 'manager' ? 'Сотрудник назначен администратором.' : 'Права администратора сняты.'); setModalStaff(null); await loadWorkspace(); }
+    setBusy(false);
+  }
+
+  async function transferCreator(person) {
+    if (workspaceRole !== 'owner' || person.role !== 'manager' || !person.user_id) return;
+    if (!window.confirm(`Передать права создателя сотруднику «${person.name}»? После передачи у тебя останутся права администратора, но назначать администраторов и передавать создателя сможет только новый создатель.`)) return;
+    setBusy(true); setMessage('');
+    const { error } = await supabase.rpc('coffee_transfer_creator', {
+      p_workspace_id: workspace.id,
+      p_new_owner_user_id: person.user_id
+    });
+    if (error) setMessage('Передача создателя не выполнена: ' + error.message);
+    else { setMessage(`Создателем команды теперь является ${person.name}. Ты остался администратором.`); setModalStaff(null); await loadWorkspace(); }
     setBusy(false);
   }
 
@@ -398,7 +429,7 @@ function App() {
       </main>
 
       <footer className="footer-note"><span>Табель · учёт часов без лишней бухгалтерии</span><button onClick={loadWorkspace}><Settings2 size={14} /> Обновить данные</button></footer>
-      {modalStaff && <StaffModal person={modalStaff} shifts={shifts} payouts={payouts} rate={modalStaff.hourly_rate} onClose={() => setModalStaff(null)} onDeactivate={workspaceRole === 'employee' || !modalStaff.is_active ? null : () => deactivateStaff(modalStaff)} onUpdateRate={workspaceRole === 'employee' ? null : (value) => updateStaffRate(modalStaff, value)} />}
+      {modalStaff && <StaffModal person={modalStaff} shifts={shifts} payouts={payouts} rate={modalStaff.hourly_rate} onClose={() => setModalStaff(null)} onDeactivate={workspaceRole === 'employee' || !modalStaff.is_active ? null : () => deactivateStaff(modalStaff)} onUpdateRate={workspaceRole === 'employee' ? null : (value) => updateStaffRate(modalStaff, value)} onMakeManager={workspaceRole === 'owner' && modalStaff.user_id && modalStaff.role !== 'owner' ? () => changeMemberRole(modalStaff, modalStaff.role === 'manager' ? 'employee' : 'manager') : null} onTransferCreator={workspaceRole === 'owner' && modalStaff.role === 'manager' ? () => transferCreator(modalStaff) : null} busy={busy} />}
     </div>
   );
 }
@@ -412,7 +443,7 @@ function Tab({ active, onClick, icon, label }) {
 function StatLine({ label, value }) {
   return <div className="stat-line"><span>{label}</span><strong>{value}</strong></div>;
 }
-function StaffModal({ person, shifts, payouts, rate, onClose, onDeactivate, onUpdateRate }) {
+function StaffModal({ person, shifts, payouts, rate, onClose, onDeactivate, onUpdateRate, onMakeManager, onTransferCreator, busy }) {
   const [rateValue, setRateValue] = useState(String(rate ?? 0));
   const history = shifts.filter((item) => item.staff_id === person.id).sort((a,b) => b.shift_date.localeCompare(a.shift_date));
   const payments = payouts.filter((item) => item.staff_id === person.id);
@@ -420,7 +451,7 @@ function StaffModal({ person, shifts, payouts, rate, onClose, onDeactivate, onUp
   const accrued = history.reduce((sum, item) => sum + Number(item.hours) * Number(item.hourly_rate_snapshot || 0), 0);
   const paid = payments.reduce((sum,item) => sum + Number(item.amount),0);
   async function saveRate(event) { event.preventDefault(); if (onUpdateRate) await onUpdateRate(Number(rateValue)); }
-  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="staff-modal"><div className="modal-header"><div className="avatar large">{person.name.slice(0,1).toUpperCase()}</div><div><span className="eyebrow">КАРТОЧКА СОТРУДНИКА</span><h2>{person.name}</h2><span className="muted">{money(rate)} ₽ / час</span></div><button className="icon-button close-modal" onClick={onClose}><X /></button></div><div className="modal-metrics"><div><span>Часы</span><strong>{money(hours)} ч</strong></div><div><span>Начислено</span><strong>{money(accrued)} ₽</strong></div><div><span>Остаток</span><strong>{money(Math.max(0,accrued-paid))} ₽</strong></div></div>{onUpdateRate && <form className="rate-editor" onSubmit={saveRate}><label>Новая ставка, ₽/час<input type="number" min="0" step="0.01" value={rateValue} onChange={(e) => setRateValue(e.target.value)} /></label><button className="secondary-button" type="submit">Сохранить ставку</button><small>Новая ставка применяется только к будущим сменам.</small></form>}<h3>История смен</h3><div className="modal-history">{history.length ? history.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.shift_date + 'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}</span><strong>{money(item.hours)} ч</strong><small>{item.note || '—'}{item.hourly_rate_snapshot != null ? ' · ' + money(item.hourly_rate_snapshot) + ' ₽/ч' : ''}</small></div>) : <p className="muted">Смен пока нет.</p>}</div><h3>Выплаты</h3><div className="modal-history">{payments.length ? payments.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.paid_at).toLocaleDateString('ru-RU')}</span><strong>{money(item.amount)} ₽</strong><small>{item.note || 'Выплата'}</small></div>) : <p className="muted">Выплат пока нет.</p>}</div>{onDeactivate && <button className="danger-button" onClick={onDeactivate}><Trash2 size={16} />Деактивировать сотрудника</button>}</div></div>;
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="staff-modal"><div className="modal-header"><div className="avatar large">{person.name.slice(0,1).toUpperCase()}</div><div><span className="eyebrow">КАРТОЧКА СОТРУДНИКА</span><h2>{person.name}</h2><span className="muted">{money(rate)} ₽ / час · {person.role === 'owner' ? 'Создатель' : person.role === 'manager' ? 'Администратор' : 'Сотрудник'}</span></div><button className="icon-button close-modal" onClick={onClose}><X /></button></div><div className="modal-metrics"><div><span>Часы</span><strong>{money(hours)} ч</strong></div><div><span>Начислено</span><strong>{money(accrued)} ₽</strong></div><div><span>Остаток</span><strong>{money(Math.max(0,accrued-paid))} ₽</strong></div></div>{onMakeManager && <div className="rate-editor"><div><strong>Права доступа</strong><small>{person.role === 'manager' ? 'Сейчас администратор команды' : 'Сейчас обычный сотрудник'}</small></div><button className="secondary-button" type="button" disabled={busy} onClick={onMakeManager}>{person.role === 'manager' ? 'Снять права администратора' : 'Назначить администратором'}</button>{onTransferCreator && <button className="secondary-button" type="button" disabled={busy} onClick={onTransferCreator}>Передать права создателя</button>}</div>}{onUpdateRate && <form className="rate-editor" onSubmit={saveRate}><label>Новая ставка, ₽/час<input type="number" min="0" step="0.01" value={rateValue} onChange={(e) => setRateValue(e.target.value)} /></label><button className="secondary-button" type="submit">Сохранить ставку</button><small>Новая ставка применяется только к будущим сменам.</small></form>}<h3>История смен</h3><div className="modal-history">{history.length ? history.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.shift_date + 'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}</span><strong>{money(item.hours)} ч</strong><small>{item.note || '—'}{item.hourly_rate_snapshot != null ? ' · ' + money(item.hourly_rate_snapshot) + ' ₽/ч' : ''}</small></div>) : <p className="muted">Смен пока нет.</p>}</div><h3>Выплаты</h3><div className="modal-history">{payments.length ? payments.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.paid_at).toLocaleDateString('ru-RU')}</span><strong>{money(item.amount)} ₽</strong><small>{item.note || 'Выплата'}</small></div>) : <p className="muted">Выплат пока нет.</p>}</div>{onDeactivate && <button className="danger-button" onClick={onDeactivate}><Trash2 size={16} />Деактивировать сотрудника</button>}</div></div>;
 }
 function AnonymousStartScreen({ retryAnonymous, busy, message }) {
   return <div className="auth-page"><div className="auth-card">
