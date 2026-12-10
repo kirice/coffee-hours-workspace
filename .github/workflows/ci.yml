@@ -1,5 +1,9 @@
 name: Build and deploy
 
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   push:
     branches: [main]
@@ -33,6 +37,7 @@ jobs:
           git add package-lock.json
           if ! git diff --cached --quiet; then
             git commit -m "Add npm dependency lockfile"
+            git pull --rebase origin main
             git push
           fi
       - run: npm run build
