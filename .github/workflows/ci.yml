@@ -1,7 +1,7 @@
 name: Build and deploy
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: pages-v2-${{ github.ref }}
   cancel-in-progress: false
 
 on:
