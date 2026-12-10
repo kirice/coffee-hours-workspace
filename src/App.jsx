@@ -146,7 +146,7 @@ function App() {
 
   async function loginByPin(event) {
     event.preventDefault();
-    if (!/^\\d{4}$/.test(pin) || !teamCode.trim() || !displayName.trim()) {
+    if (!/^\d{4}$/.test(pin) || !teamCode.trim() || !displayName.trim()) {
       setMessage('Введи код команды, имя и PIN из четырёх цифр.');
       return;
     }
@@ -168,7 +168,7 @@ function App() {
 
   async function setupLegacyOwnerPin(event) {
     event.preventDefault();
-    if (!/^\\d{4}$/.test(ownerPin) || !ownerName.trim()) {
+    if (!/^\d{4}$/.test(ownerPin) || !ownerName.trim()) {
       setMessage('Укажи своё имя и PIN из четырёх цифр.');
       return;
     }
@@ -187,7 +187,7 @@ function App() {
 
   async function createWorkspace(event) {
     event.preventDefault();
-    if (!workspaceName.trim() || !ownerName.trim() || !/^\\d{4}$/.test(ownerPin)) {
+    if (!workspaceName.trim() || !ownerName.trim() || !/^\d{4}$/.test(ownerPin)) {
       setMessage('Заполни название, имя создателя и PIN из четырёх цифр.');
       return;
     }
@@ -214,7 +214,7 @@ function App() {
 
   async function joinWorkspace(event) {
     event.preventDefault();
-    if (!/^\\d{4}$/.test(pin) || !joinCode.trim() || !joinName.trim()) {
+    if (!/^\d{4}$/.test(pin) || !joinCode.trim() || !joinName.trim()) {
       setMessage('Введи код команды, имя и PIN из четырёх цифр.');
       return;
     }
@@ -411,7 +411,7 @@ function App() {
       <p>Мы нашли твою существующую команду «{legacyWorkspace.name}». Она сохранена. Задай PIN, чтобы включить вход по PIN-коду.</p>
       <form className="stack-form" onSubmit={setupLegacyOwnerPin}>
         <label>Твоё имя<input value={ownerName} onChange={(e)=>setOwnerName(e.target.value)} maxLength={80} placeholder="Имя создателя" required /></label>
-        <label>Новый PIN (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={ownerPin} onChange={(e)=>setOwnerPin(e.target.value.replace(/\\D/g,'').slice(0,4))} placeholder="••••" required /></label>
+        <label>Новый PIN (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={ownerPin} onChange={(e)=>setOwnerPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="••••" required /></label>
         <button className="primary-button" disabled={busy}>{busy ? 'Сохраняем…' : 'Установить PIN'}</button>
       </form>
       {message && <p className="notice">{message}</p>}
@@ -428,7 +428,7 @@ function App() {
       {authMode !== 'create' && <form className="stack-form" onSubmit={authMode === 'join' ? joinWorkspace : loginByPin}>
         <label>Код команды<input value={authMode === 'join' ? joinCode : teamCode} onChange={(e)=>authMode === 'join' ? setJoinCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,64)) : setTeamCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,64))} placeholder="Код от управляющего" maxLength={64} required /></label>
         <label>Твоё имя<input value={authMode === 'join' ? joinName : displayName} onChange={(e)=>authMode === 'join' ? setJoinName(e.target.value) : setDisplayName(e.target.value)} maxLength={80} placeholder="Как тебя зовут" required /></label>
-        <label>{authMode === 'join' ? 'Придумай PIN (4 цифры)' : 'Твой PIN'}<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(e)=>setPin(e.target.value.replace(/\\D/g,'').slice(0,4))} placeholder="••••" required /></label>
+        <label>{authMode === 'join' ? 'Придумай PIN (4 цифры)' : 'Твой PIN'}<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="••••" required /></label>
         <button className="primary-button" disabled={busy}>{busy ? 'Проверяем…' : authMode === 'join' ? 'Подключиться и создать PIN' : 'Войти по PIN'}</button>
       </form>}
       {message && <p className="notice">{message}</p>}
@@ -436,7 +436,7 @@ function App() {
       {authMode === 'create' && <form className="stack-form" onSubmit={createWorkspace}>
         <label>Название команды<input value={workspaceName} onChange={(e)=>setWorkspaceName(e.target.value)} placeholder="Название кофейни" required /></label>
         <label>Имя создателя<input value={ownerName} onChange={(e)=>setOwnerName(e.target.value)} placeholder="Твоё имя" required /></label>
-        <label>PIN создателя (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={ownerPin} onChange={(e)=>setOwnerPin(e.target.value.replace(/\\D/g,'').slice(0,4))} placeholder="••••" required /></label>
+        <label>PIN создателя (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={ownerPin} onChange={(e)=>setOwnerPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="••••" required /></label>
         <button className="secondary-button" disabled={busy}>Создать команду</button>
       </form>}
     </div></div>
@@ -451,7 +451,7 @@ function App() {
         <form onSubmit={createWorkspace} className="stack-form">
           <label>Название кофейни или команды<input value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Например, Coffee Point" required /></label>
           <label>Имя создателя<input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="Твоё имя" required /></label>
-          <label>PIN создателя (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={ownerPin} onChange={(e)=>setOwnerPin(e.target.value.replace(/\\D/g,'').slice(0,4))} required /></label>
+          <label>PIN создателя (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={ownerPin} onChange={(e)=>setOwnerPin(e.target.value.replace(/\D/g,'').slice(0,4))} required /></label>
           <button className="primary-button" disabled={busy}>{busy ? 'Создаём…' : 'Создать пространство'}</button>
         </form>
         {message && <p className="notice">{message}</p>}
@@ -461,7 +461,7 @@ function App() {
         <form onSubmit={joinWorkspace} className="stack-form">
           <label>Код команды<input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g, '').slice(0, 64))} placeholder="Например, A4C91F20B7" maxLength={64} required /></label>
           <label>Твоё имя<input value={joinName} onChange={(e) => setJoinName(e.target.value)} placeholder="Введи своё имя" maxLength={80} required /></label>
-          <label>Придумай PIN (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(e)=>setPin(e.target.value.replace(/\\D/g,'').slice(0,4))} required /></label>
+          <label>Придумай PIN (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} required /></label>
           <button className="secondary-button" disabled={busy}>Подключиться и создать PIN</button>
         </form>
         
