@@ -424,12 +424,12 @@ function App() {
         <button type="button" className={authMode === 'login' ? 'active' : ''} onClick={()=>{setAuthMode('login');setMessage('');}}>Вход</button>
         <button type="button" className={authMode === 'join' ? 'active' : ''} onClick={()=>{setAuthMode('join');setMessage('');}}>Первый вход</button>
       </div>
-      <form className="stack-form" onSubmit={authMode === 'join' ? joinWorkspace : loginByPin}>
+      {authMode !== 'create' && <form className="stack-form" onSubmit={authMode === 'join' ? joinWorkspace : loginByPin}>
         <label>Код команды<input value={authMode === 'join' ? joinCode : teamCode} onChange={(e)=>authMode === 'join' ? setJoinCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,64)) : setTeamCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,64))} placeholder="Код от управляющего" maxLength={64} required /></label>
         <label>Твоё имя<input value={authMode === 'join' ? joinName : displayName} onChange={(e)=>authMode === 'join' ? setJoinName(e.target.value) : setDisplayName(e.target.value)} maxLength={80} placeholder="Как тебя зовут" required /></label>
         <label>{authMode === 'join' ? 'Придумай PIN (4 цифры)' : 'Твой PIN'}<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(e)=>setPin(e.target.value.replace(/\\D/g,'').slice(0,4))} placeholder="••••" required /></label>
         <button className="primary-button" disabled={busy}>{busy ? 'Проверяем…' : authMode === 'join' ? 'Подключиться и создать PIN' : 'Войти по PIN'}</button>
-      </form>
+      </form>}
       {message && <p className="notice">{message}</p>}
       <button className="text-button auth-switch" onClick={()=>{setAuthMode(authMode === 'create' ? 'login' : 'create');setMessage('');}}> {authMode === 'create' ? 'Назад ко входу' : 'Создать новую команду'}</button>
       {authMode === 'create' && <form className="stack-form" onSubmit={createWorkspace}>
