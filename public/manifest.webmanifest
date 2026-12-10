@@ -1,0 +1,19 @@
+{
+  "name": "Табель — часы кофейной команды",
+  "short_name": "Табель",
+  "description": "Смены, часы и выплаты кофейной команды",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f4ef",
+  "theme_color": "#365d4d",
+  "icons": [
+    {
+      "src": "./coffee-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
