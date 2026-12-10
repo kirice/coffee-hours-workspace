@@ -45,14 +45,30 @@ function App() {
 
   useEffect(() => {
     if (!supabase) { setAuthLoading(false); return undefined; }
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthLoading(false);
-    });
+    let alive = true;
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
+      if (alive) setSession(nextSession);
     });
-    return () => listener.subscription.unsubscribe();
+    (async () => {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) {
+        if (alive) { setMessage('Не удалось открыть сохранённую сессию: ' + error.message); setAuthLoading(false); }
+        return;
+      }
+      if (data.session) {
+        if (alive) { setSession(data.session); setAuthLoading(false); }
+        return;
+      }
+      const { data: anonymous, error: anonymousError } = await supabase.auth.signInAnonymously();
+      if (!alive) return;
+      if (anonymousError) {
+        setMessage('Не удалось создать бесплатную анонимную сессию. Возможно, в Supabase выключены Anonymous Sign-Ins: ' + anonymousError.message);
+      } else {
+        setSession(anonymous.session);
+      }
+      setAuthLoading(false);
+    })();
+    return () => { alive = false; listener.subscription.unsubscribe(); };
   }, []);
 
   const loadWorkspace = useCallback(async () => {
@@ -90,16 +106,12 @@ function App() {
 
   useEffect(() => { loadWorkspace(); }, [loadWorkspace]);
 
-  async function submitAuth(event) {
-    event.preventDefault();
+  async function retryAnonymous() {
     setBusy(true); setMessage('');
-    const action = authMode === 'login'
-      ? supabase.auth.signInWithPassword({ email: email.trim(), password })
-      : supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: window.location.origin + window.location.pathname } });
-    const { error } = await action;
+    const { data, error } = await supabase.auth.signInAnonymously();
+    if (error) setMessage('Не удалось продолжить без регистрации: ' + error.message);
+    else setSession(data.session);
     setBusy(false);
-    if (error) setMessage(error.message);
-    else if (authMode === 'signup') setMessage('Проверь почту, если подтверждение адреса включено в настройках проекта.');
   }
 
   async function createWorkspace(event) {
@@ -266,7 +278,7 @@ function App() {
 
   if (!isSupabaseConfigured) return <SetupScreen />;
   if (authLoading) return <div className="loading-screen"><div className="brand-mark"><Coffee /></div><span>Загружаем Табель…</span></div>;
-  if (!session) return <AuthScreen {...{ authMode, setAuthMode, email, setEmail, password, setPassword, submitAuth, busy, message }} />;
+  if (!session) return <AnonymousStartScreen retryAnonymous={retryAnonymous} busy={busy} message={message} />;
   if (!workspace) return (
     <div className="onboarding">
       <div className="onboarding-card">
@@ -281,13 +293,13 @@ function App() {
         {message && <p className="notice">{message}</p>}
         <div className="join-divider"><span>ИЛИ</span></div>
         <h2 className="join-title">Вступить в команду</h2>
-        <p>Если управляющий дал тебе код приглашения, введи его и своё имя в списке сотрудников.</p>
+        <p>Введи код, который дал управляющий, и назови себя. Аккаунт, пароль, почта и SMS не нужны.</p>
         <form onSubmit={joinWorkspace} className="stack-form">
-          <label>Код приглашения<input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="64 символа" required /></label>
-          <label>Твоё имя в команде<input value={joinName} onChange={(e) => setJoinName(e.target.value)} placeholder="Как тебя добавили в список" required /></label>
+          <label>Код приглашения<input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="10 символов" maxLength={10} required /></label>
+          <label>Твоё имя<input value={joinName} onChange={(e) => setJoinName(e.target.value)} placeholder="Введи своё имя" maxLength={80} required /></label>
           <button className="secondary-button" disabled={busy}>Присоединиться</button>
         </form>
-        <button className="text-button" onClick={signOut}>Выйти из аккаунта</button>
+        
       </div>
     </div>
   );
@@ -296,7 +308,7 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand-lockup"><div className="brand-mark small"><Coffee /></div><div><strong>табель</strong><span>{workspace.name}</span></div></div>
-        <div className="top-actions"><span className="sync-label">{busy ? 'Синхронизация…' : 'Общие данные команды'}</span><button className="icon-button" title="Выйти" onClick={signOut}><LogOut size={18} /></button></div>
+        <div className="top-actions"><span className="sync-label">{busy ? 'Синхронизация…' : 'Общие данные команды'}</span>{!session.user.is_anonymous && <button className="icon-button" title="Выйти" onClick={signOut}><LogOut size={18} /></button>}</div>
       </header>
 
       <main className="main-content">
@@ -361,7 +373,7 @@ function App() {
         {view === 'team' && (
           <section className="panel">
             <div className="panel-heading"><div><h2>Сотрудники</h2><p>Ставки, история смен и начисления. Деактивация сохраняет историю.</p></div><span className="soft-tag">{activeStaff.length} активных</span></div>
-            {workspaceRole !== 'employee' && <div className="invite-panel"><div><strong>Пригласить сотрудника</strong><span>Одноразовый код действует 7 дней. Сотрудник создаёт аккаунт и привязывает свою карточку.</span></div><button className="secondary-button" onClick={createInvite} disabled={busy}><Plus size={16}/>Создать код</button>{inviteCode && <div className="invite-code"><code>{inviteCode}</code><button className="text-button" onClick={copyInvite}>Копировать</button></div>}</div>}
+            {workspaceRole !== 'employee' && <div className="invite-panel"><div><strong>Пригласить сотрудника</strong><span>Код действует 7 дней и подходит для всей команды. Сотрудник просто вводит его и своё имя — без почты и SMS.</span></div><button className="secondary-button" onClick={createInvite} disabled={busy}><Plus size={16}/>Создать код</button>{inviteCode && <div className="invite-code"><code>{inviteCode}</code><button className="text-button" onClick={copyInvite}>Копировать</button></div>}</div>}
             {workspaceRole !== 'employee' && <form className="add-staff-form" onSubmit={addStaff}><label>Имя сотрудника<input value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} placeholder="Имя" required /></label><label>Ставка за час, ₽<input type="number" min="0" step="0.01" value={newStaffRate} onChange={(e) => setNewStaffRate(e.target.value)} placeholder="0" /></label><button className="primary-button" disabled={busy}><Plus size={17} />Добавить</button></form>}
             <div className="search-box"><Search size={17} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Найти сотрудника" /></div>
             <div className="staff-table">{filteredStaff.map((person) => <button className="staff-table-row" key={person.id} onClick={() => setModalStaff(person)}><div className="avatar">{person.name.slice(0,1).toUpperCase()}</div><div className="staff-name"><strong>{person.name}</strong><span>{money(person.hourly_rate)} ₽ / час</span></div><div className="staff-data"><strong>{money(shiftFor(person.id).reduce((n,s) => n + Number(s.hours),0))} ч</strong><span>за месяц</span></div><div className="staff-data"><strong>{money(accruedFor(person.id) - paidFor(person.id))} ₽</strong><span>остаток</span></div><MoreHorizontal size={19} /></button>)}</div>
@@ -410,8 +422,16 @@ function StaffModal({ person, shifts, payouts, rate, onClose, onDeactivate, onUp
   async function saveRate(event) { event.preventDefault(); if (onUpdateRate) await onUpdateRate(Number(rateValue)); }
   return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="staff-modal"><div className="modal-header"><div className="avatar large">{person.name.slice(0,1).toUpperCase()}</div><div><span className="eyebrow">КАРТОЧКА СОТРУДНИКА</span><h2>{person.name}</h2><span className="muted">{money(rate)} ₽ / час</span></div><button className="icon-button close-modal" onClick={onClose}><X /></button></div><div className="modal-metrics"><div><span>Часы</span><strong>{money(hours)} ч</strong></div><div><span>Начислено</span><strong>{money(accrued)} ₽</strong></div><div><span>Остаток</span><strong>{money(Math.max(0,accrued-paid))} ₽</strong></div></div>{onUpdateRate && <form className="rate-editor" onSubmit={saveRate}><label>Новая ставка, ₽/час<input type="number" min="0" step="0.01" value={rateValue} onChange={(e) => setRateValue(e.target.value)} /></label><button className="secondary-button" type="submit">Сохранить ставку</button><small>Новая ставка применяется только к будущим сменам.</small></form>}<h3>История смен</h3><div className="modal-history">{history.length ? history.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.shift_date + 'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}</span><strong>{money(item.hours)} ч</strong><small>{item.note || '—'}{item.hourly_rate_snapshot != null ? ' · ' + money(item.hourly_rate_snapshot) + ' ₽/ч' : ''}</small></div>) : <p className="muted">Смен пока нет.</p>}</div><h3>Выплаты</h3><div className="modal-history">{payments.length ? payments.map((item) => <div className="history-row" key={item.id}><span>{new Date(item.paid_at).toLocaleDateString('ru-RU')}</span><strong>{money(item.amount)} ₽</strong><small>{item.note || 'Выплата'}</small></div>) : <p className="muted">Выплат пока нет.</p>}</div>{onDeactivate && <button className="danger-button" onClick={onDeactivate}><Trash2 size={16} />Деактивировать сотрудника</button>}</div></div>;
 }
-function AuthScreen({ authMode, setAuthMode, email, setEmail, password, setPassword, submitAuth, busy, message }) {
-  return <div className="auth-page"><div className="auth-card"><div className="brand-mark"><Coffee /></div><span className="eyebrow">УЧЁТ ДЛЯ КОФЕЙНОЙ КОМАНДЫ</span><h1>{authMode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h1><p>Смены, часы и выплаты — в одном спокойном месте.</p><form onSubmit={submitAuth} className="stack-form"><label>Электронная почта<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="you@example.com" /></label><label>Пароль<input type="password" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} minLength="6" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="Не менее 6 символов" /></label><button className="primary-button" disabled={busy}>{busy ? 'Подождите…' : authMode === 'login' ? 'Войти' : 'Зарегистрироваться'}</button></form>{message && <p className="notice">{message}</p>}<button className="text-button auth-switch" onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); }}>{authMode === 'login' ? 'Первый раз? Создать аккаунт' : 'Уже есть аккаунт? Войти'}</button></div></div>;
+function AnonymousStartScreen({ retryAnonymous, busy, message }) {
+  return <div className="auth-page"><div className="auth-card">
+    <div className="brand-mark"><Coffee /></div>
+    <span className="eyebrow">УЧЁТ ДЛЯ КОФЕЙНОЙ КОМАНДЫ</span>
+    <h1>Табель</h1>
+    <p>Создай свою команду или войди по коду от управляющего. Никакой регистрации, почты, пароля или платного SMS.</p>
+    {message && <p className="notice">{message}</p>}
+    <button className="primary-button" onClick={retryAnonymous} disabled={busy}>{busy ? 'Подключаем…' : 'Продолжить без регистрации'}</button>
+    <small className="muted">Для сохранения доступа приложение создаёт бесплатную анонимную сессию на этом устройстве.</small>
+  </div></div>;
 }
 function SetupScreen() {
   return <div className="auth-page"><div className="auth-card"><div className="brand-mark"><Coffee /></div><h1>Нужно подключить базу</h1><p>Добавь VITE_SUPABASE_URL и VITE_SUPABASE_PUBLISHABLE_KEY в переменные окружения проекта. Секретный service_role key здесь не нужен.</p></div></div>;
