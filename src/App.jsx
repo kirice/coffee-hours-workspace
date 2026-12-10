@@ -16,10 +16,15 @@ const monthDays = (date) => new Date(date.getFullYear(), date.getMonth() + 1, 0)
 function App() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [pinAuthenticated, setPinAuthenticated] = useState(false);
   const [authMode, setAuthMode] = useState('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [teamCode, setTeamCode] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [pin, setPin] = useState('');
+  const [ownerPin, setOwnerPin] = useState('');
+  const [legacyWorkspace, setLegacyWorkspace] = useState(null);
   const [workspaceName, setWorkspaceName] = useState('');
+  const [ownerName, setOwnerName] = useState('');
   const [workspace, setWorkspace] = useState(null);
   const [workspaceRole, setWorkspaceRole] = useState(null);
   const [joinCode, setJoinCode] = useState('');
@@ -48,24 +53,37 @@ function App() {
     if (!supabase) { setAuthLoading(false); return undefined; }
     let alive = true;
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (alive) setSession(nextSession);
+      if (!alive) return;
+      setSession(nextSession);
+      if (!nextSession) { setPinAuthenticated(false); setWorkspace(null); setLegacyWorkspace(null); }
     });
     (async () => {
       const { data, error } = await supabase.auth.getSession();
       if (error) {
-        if (alive) { setMessage('Не удалось открыть сохранённую сессию: ' + error.message); setAuthLoading(false); }
+        if (alive) { setMessage('Не удалось открыть сессию: ' + error.message); setAuthLoading(false); }
         return;
       }
-      if (data.session) {
-        if (alive) { setSession(data.session); setAuthLoading(false); }
-        return;
+      let currentSession = data.session;
+      if (!currentSession) {
+        const { data: anonymous, error: anonymousError } = await supabase.auth.signInAnonymously();
+        if (!alive) return;
+        if (anonymousError) {
+          setMessage('Не удалось создать анонимную сессию. Проверь Anonymous Sign-Ins в Supabase: ' + anonymousError.message);
+          setAuthLoading(false);
+          return;
+        }
+        currentSession = anonymous.session;
       }
-      const { data: anonymous, error: anonymousError } = await supabase.auth.signInAnonymously();
       if (!alive) return;
-      if (anonymousError) {
-        setMessage('Не удалось создать бесплатную анонимную сессию. Возможно, в Supabase выключены Anonymous Sign-Ins: ' + anonymousError.message);
-      } else {
-        setSession(anonymous.session);
+      setSession(currentSession);
+      // Совместимость с уже созданной командой: если текущая сессия — её создатель,
+      // разрешаем один раз установить PIN без потери существующей команды.
+      const { data: owned, error: ownedError } = await supabase.from('coffee_workspaces')
+        .select('id,name').eq('owner_user_id', currentSession.user.id).limit(1).maybeSingle();
+      if (!ownedError && owned) {
+        const { data: member } = await supabase.from('coffee_members').select('role')
+          .eq('workspace_id', owned.id).eq('user_id', currentSession.user.id).maybeSingle();
+        if (member?.role === 'owner') setLegacyWorkspace(owned);
       }
       setAuthLoading(false);
     })();
@@ -73,7 +91,7 @@ function App() {
   }, []);
 
   const loadWorkspace = useCallback(async () => {
-    if (!session?.user) return;
+    if (!session?.user || !pinAuthenticated) return;
     setBusy(true);
     setMessage('');
     const { data: workspaces, error } = await supabase
@@ -111,37 +129,104 @@ function App() {
     setPayouts(payoutRes.data || []);
     setWorkspaceRole(memberRes.data?.role || 'employee');
     setBusy(false);
-  }, [session]);
+  }, [session, pinAuthenticated]);
 
-  useEffect(() => { loadWorkspace(); }, [loadWorkspace]);
+  useEffect(() => { if (pinAuthenticated) loadWorkspace(); }, [loadWorkspace, pinAuthenticated]);
 
-  async function retryAnonymous() {
-    setBusy(true); setMessage('');
+  async function ensureAnonymousSession() {
+    if (session?.user) return session;
     const { data, error } = await supabase.auth.signInAnonymously();
-    if (error) setMessage('Не удалось продолжить без регистрации: ' + error.message);
-    else setSession(data.session);
+    if (error) throw error;
+    setSession(data.session);
+    return data.session;
+  }
+
+  async function loginByPin(event) {
+    event.preventDefault();
+    if (!/^\\d{4}$/.test(pin) || !teamCode.trim() || !displayName.trim()) {
+      setMessage('Введи код команды, имя и PIN из четырёх цифр.');
+      return;
+    }
+    setBusy(true); setMessage('');
+    try {
+      await ensureAnonymousSession();
+      const { error } = await supabase.rpc('coffee_login_by_pin', {
+        p_code: teamCode.trim().toUpperCase(), p_display_name: displayName.trim(), p_pin: pin
+      });
+      if (error) throw error;
+      setPin('');
+      setLegacyWorkspace(null);
+      setPinAuthenticated(true);
+      setMessage('Вход выполнен.');
+    } catch (error) {
+      setMessage(error.message || 'Не удалось войти. Проверь код, имя и PIN.');
+    } finally { setBusy(false); }
+  }
+
+  async function setupLegacyOwnerPin(event) {
+    event.preventDefault();
+    if (!/^\\d{4}$/.test(ownerPin) || !ownerName.trim()) {
+      setMessage('Укажи своё имя и PIN из четырёх цифр.');
+      return;
+    }
+    setBusy(true); setMessage('');
+    const { error } = await supabase.rpc('coffee_setup_owner', {
+      p_workspace_id: legacyWorkspace.id, p_display_name: ownerName.trim(), p_pin: ownerPin
+    });
+    if (error) setMessage('Не удалось установить PIN: ' + error.message);
+    else {
+      setOwnerPin('');
+      setPinAuthenticated(true);
+      setMessage('PIN создателя установлен. Теперь вход будет только по PIN.');
+    }
     setBusy(false);
   }
 
   async function createWorkspace(event) {
     event.preventDefault();
-    if (!workspaceName.trim()) return;
+    if (!workspaceName.trim() || !ownerName.trim() || !/^\\d{4}$/.test(ownerPin)) {
+      setMessage('Заполни название, имя создателя и PIN из четырёх цифр.');
+      return;
+    }
     setBusy(true); setMessage('');
-    const { error } = await supabase.from('coffee_workspaces').insert({
-      name: workspaceName.trim(), owner_user_id: session.user.id
-    });
-    if (error) setMessage(error.message);
-    else { setWorkspaceName(''); await loadWorkspace(); }
-    setBusy(false);
+    try {
+      const activeSession = await ensureAnonymousSession();
+      const { data: created, error } = await supabase.from('coffee_workspaces').insert({
+        name: workspaceName.trim(), owner_user_id: activeSession.user.id
+      }).select('id').single();
+      if (error) throw error;
+      const { error: memberError } = await supabase.from('coffee_members').insert({
+        workspace_id: created.id, user_id: activeSession.user.id, role: 'owner', is_active: true
+      });
+      if (memberError) throw memberError;
+      const { error: pinError } = await supabase.rpc('coffee_setup_owner', {
+        p_workspace_id: created.id, p_display_name: ownerName.trim(), p_pin: ownerPin
+      });
+      if (pinError) throw pinError;
+      setWorkspaceName(''); setOwnerPin(''); setPinAuthenticated(true);
+      setMessage('Команда создана. PIN создателя сохранён.');
+    } catch (error) { setMessage(error.message || 'Не удалось создать команду.'); }
+    finally { setBusy(false); }
   }
 
   async function joinWorkspace(event) {
     event.preventDefault();
+    if (!/^\\d{4}$/.test(pin) || !joinCode.trim() || !joinName.trim()) {
+      setMessage('Введи код команды, имя и PIN из четырёх цифр.');
+      return;
+    }
     setBusy(true); setMessage('');
-    const { error } = await supabase.rpc('coffee_join_by_invite', { p_code: joinCode.trim(), p_staff_name: joinName.trim() });
-    if (error) setMessage(error.message);
-    else { setJoinCode(''); setJoinName(''); await loadWorkspace(); }
-    setBusy(false);
+    try {
+      await ensureAnonymousSession();
+      const { error } = await supabase.rpc('coffee_join_by_team_code', {
+        p_code: joinCode.trim().toUpperCase(), p_display_name: joinName.trim(), p_pin: pin
+      });
+      if (error) throw error;
+      setPin(''); setJoinCode(''); setJoinName('');
+      setPinAuthenticated(true);
+      setMessage('Ты подключён к команде. PIN сохранён для следующих входов.');
+    } catch (error) { setMessage(error.message || 'Не удалось подключиться к команде.'); }
+    finally { setBusy(false); }
   }
 
   async function changeMemberRole(person, nextRole) {
@@ -268,7 +353,15 @@ function App() {
     setBusy(false);
   }
 
-  async function signOut() { await supabase.auth.signOut(); setWorkspace(null); }
+  async function signOut() {
+    setBusy(true);
+    setPinAuthenticated(false); setWorkspace(null); setLegacyWorkspace(null); setMessage('');
+    await supabase.auth.signOut();
+    const { data, error } = await supabase.auth.signInAnonymously();
+    if (error) setMessage('Не удалось завершить сеанс: ' + error.message);
+    else setSession(data.session);
+    setBusy(false);
+  }
 
   function changeMonth(delta) {
     const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
@@ -309,7 +402,44 @@ function App() {
 
   if (!isSupabaseConfigured) return <SetupScreen />;
   if (authLoading) return <div className="loading-screen"><div className="brand-mark"><Coffee /></div><span>Загружаем Табель…</span></div>;
-  if (!session) return <AnonymousStartScreen retryAnonymous={retryAnonymous} busy={busy} message={message} />;
+  if (!session) return <div className="loading-screen">Подключаем защищённую сессию…</div>;
+  if (!pinAuthenticated && legacyWorkspace) return (
+    <div className="auth-page"><div className="auth-card">
+      <div className="brand-mark"><Coffee /></div><span className="eyebrow">ЗАЩИТА КОМАНДЫ</span>
+      <h1>Установи PIN создателя</h1>
+      <p>Мы нашли твою существующую команду «{legacyWorkspace.name}». Она сохранена. Задай PIN, чтобы включить вход по PIN-коду.</p>
+      <form className="stack-form" onSubmit={setupLegacyOwnerPin}>
+        <label>Твоё имя<input value={ownerName} onChange={(e)=>setOwnerName(e.target.value)} maxLength={80} placeholder="Имя создателя" required /></label>
+        <label>Новый PIN (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={ownerPin} onChange={(e)=>setOwnerPin(e.target.value.replace(/\\D/g,'').slice(0,4))} placeholder="••••" required /></label>
+        <button className="primary-button" disabled={busy}>{busy ? 'Сохраняем…' : 'Установить PIN'}</button>
+      </form>
+      {message && <p className="notice">{message}</p>}
+    </div></div>
+  );
+  if (!pinAuthenticated) return (
+    <div className="auth-page"><div className="auth-card">
+      <div className="brand-mark"><Coffee /></div><span className="eyebrow">УЧЁТ ДЛЯ КОФЕЙНОЙ КОМАНДЫ</span>
+      <h1>Табель</h1><p>Войди по коду команды, имени и личному PIN. Почта, пароль и SMS не нужны.</p>
+      <div className="auth-tabs">
+        <button type="button" className={authMode === 'login' ? 'active' : ''} onClick={()=>{setAuthMode('login');setMessage('');}}>Вход</button>
+        <button type="button" className={authMode === 'join' ? 'active' : ''} onClick={()=>{setAuthMode('join');setMessage('');}}>Первый вход</button>
+      </div>
+      <form className="stack-form" onSubmit={authMode === 'join' ? joinWorkspace : loginByPin}>
+        <label>Код команды<input value={authMode === 'join' ? joinCode : teamCode} onChange={(e)=>authMode === 'join' ? setJoinCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,64)) : setTeamCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,64))} placeholder="Код от управляющего" maxLength={64} required /></label>
+        <label>Твоё имя<input value={authMode === 'join' ? joinName : displayName} onChange={(e)=>authMode === 'join' ? setJoinName(e.target.value) : setDisplayName(e.target.value)} maxLength={80} placeholder="Как тебя зовут" required /></label>
+        <label>{authMode === 'join' ? 'Придумай PIN (4 цифры)' : 'Твой PIN'}<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(e)=>setPin(e.target.value.replace(/\\D/g,'').slice(0,4))} placeholder="••••" required /></label>
+        <button className="primary-button" disabled={busy}>{busy ? 'Проверяем…' : authMode === 'join' ? 'Подключиться и создать PIN' : 'Войти по PIN'}</button>
+      </form>
+      {message && <p className="notice">{message}</p>}
+      <button className="text-button auth-switch" onClick={()=>{setAuthMode(authMode === 'create' ? 'login' : 'create');setMessage('');}}> {authMode === 'create' ? 'Назад ко входу' : 'Создать новую команду'}</button>
+      {authMode === 'create' && <form className="stack-form" onSubmit={createWorkspace}>
+        <label>Название команды<input value={workspaceName} onChange={(e)=>setWorkspaceName(e.target.value)} placeholder="Название кофейни" required /></label>
+        <label>Имя создателя<input value={ownerName} onChange={(e)=>setOwnerName(e.target.value)} placeholder="Твоё имя" required /></label>
+        <label>PIN создателя (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={ownerPin} onChange={(e)=>setOwnerPin(e.target.value.replace(/\\D/g,'').slice(0,4))} placeholder="••••" required /></label>
+        <button className="secondary-button" disabled={busy}>Создать команду</button>
+      </form>}
+    </div></div>
+  );
   if (!workspace) return (
     <div className="onboarding">
       <div className="onboarding-card">
@@ -319,16 +449,19 @@ function App() {
         <p>Создай пространство кофейни. Потом добавишь сотрудников, ставки, смены и выплаты.</p>
         <form onSubmit={createWorkspace} className="stack-form">
           <label>Название кофейни или команды<input value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Например, Coffee Point" required /></label>
+          <label>Имя создателя<input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="Твоё имя" required /></label>
+          <label>PIN создателя (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={ownerPin} onChange={(e)=>setOwnerPin(e.target.value.replace(/\\D/g,'').slice(0,4))} required /></label>
           <button className="primary-button" disabled={busy}>{busy ? 'Создаём…' : 'Создать пространство'}</button>
         </form>
         {message && <p className="notice">{message}</p>}
         <div className="join-divider"><span>ИЛИ</span></div>
         <h2 className="join-title">Вступить в команду</h2>
-        <p>Введи код, который дал управляющий, и назови себя. Аккаунт, пароль, почта и SMS не нужны.</p>
+        <p>Введи код команды, своё имя и придумай личный PIN из четырёх цифр.</p>
         <form onSubmit={joinWorkspace} className="stack-form">
           <label>Код команды<input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g, '').slice(0, 64))} placeholder="Например, A4C91F20B7" maxLength={64} required /></label>
           <label>Твоё имя<input value={joinName} onChange={(e) => setJoinName(e.target.value)} placeholder="Введи своё имя" maxLength={80} required /></label>
-          <button className="secondary-button" disabled={busy}>Присоединиться</button>
+          <label>Придумай PIN (4 цифры)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(e)=>setPin(e.target.value.replace(/\\D/g,'').slice(0,4))} required /></label>
+          <button className="secondary-button" disabled={busy}>Подключиться и создать PIN</button>
         </form>
         
       </div>
@@ -339,7 +472,7 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand-lockup"><div className="brand-mark small"><Coffee /></div><div><strong>табель</strong><span>{workspace.name}</span></div></div>
-        <div className="top-actions"><span className="sync-label">{busy ? 'Синхронизация…' : 'Общие данные команды'}</span>{!session.user.is_anonymous && <button className="icon-button" title="Выйти" onClick={signOut}><LogOut size={18} /></button>}</div>
+        <div className="top-actions"><span className="sync-label">{busy ? 'Синхронизация…' : 'Общие данные команды'}</span><button className="icon-button" title="Выйти" onClick={signOut}><LogOut size={18} /></button></div>
       </header>
 
       <main className="main-content">
