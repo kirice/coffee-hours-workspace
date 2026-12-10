@@ -13,3 +13,5 @@
 .archived-list{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}.archived-heading{display:flex;justify-content:space-between;align-items:center;color:#8f9189;font-size:11px;font-weight:700;margin-bottom:5px}.archived-heading span{background:#f2f1ec;border-radius:20px;padding:3px 8px;font-size:10px}.archived-row{opacity:.72}
 
 .rate-editor{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;padding:13px;background:#f7faf7;border:1px solid #e3ebe4;border-radius:12px;margin:14px 0}.rate-editor label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:10px}.rate-editor input{height:38px;border:1px solid var(--line);border-radius:9px;padding:0 10px;font-size:12px}.rate-editor small{grid-column:1/-1;color:var(--muted);font-size:9px}
+
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;background:#f3f2ed;border-radius:11px;margin:0 0 16px}.auth-tabs button{height:36px;border:0;border-radius:8px;background:transparent;color:#777b72;font-size:11px;font-weight:600}.auth-tabs button.active{background:#fff;color:var(--green);box-shadow:0 1px 4px #0000000c}
