@@ -429,7 +429,7 @@ function App() {
       </main>
 
       <footer className="footer-note"><span>Табель · учёт часов без лишней бухгалтерии</span><button onClick={loadWorkspace}><Settings2 size={14} /> Обновить данные</button></footer>
-      {modalStaff && <StaffModal person={modalStaff} shifts={shifts} payouts={payouts} rate={modalStaff.hourly_rate} onClose={() => setModalStaff(null)} onDeactivate={workspaceRole === 'employee' || !modalStaff.is_active ? null : () => deactivateStaff(modalStaff)} onUpdateRate={workspaceRole === 'employee' ? null : (value) => updateStaffRate(modalStaff, value)} onMakeManager={workspaceRole === 'owner' && modalStaff.user_id && modalStaff.role !== 'owner' ? () => changeMemberRole(modalStaff, modalStaff.role === 'manager' ? 'employee' : 'manager') : null} onTransferCreator={workspaceRole === 'owner' && modalStaff.role === 'manager' ? () => transferCreator(modalStaff) : null} busy={busy} />}
+      {modalStaff && <StaffModal person={modalStaff} shifts={shifts} payouts={payouts} rate={modalStaff.hourly_rate} onClose={() => setModalStaff(null)} onDeactivate={workspaceRole === 'employee' || !modalStaff.is_active || (workspaceRole === 'manager' && modalStaff.role === 'manager') ? null : () => deactivateStaff(modalStaff)} onUpdateRate={workspaceRole === 'employee' ? null : (value) => updateStaffRate(modalStaff, value)} onMakeManager={workspaceRole === 'owner' && modalStaff.user_id && modalStaff.role !== 'owner' ? () => changeMemberRole(modalStaff, modalStaff.role === 'manager' ? 'employee' : 'manager') : null} onTransferCreator={workspaceRole === 'owner' && modalStaff.role === 'manager' ? () => transferCreator(modalStaff) : null} busy={busy} />}
     </div>
   );
 }
